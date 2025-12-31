@@ -1,0 +1,21 @@
+{
+  "name": "thymer-self-auth",
+  "version": "1.0.0",
+  "description": "Self-hosted Google OAuth for Thymer - access Gmail, Contacts, and more",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [
+    "thymer",
+    "oauth",
+    "google",
+    "cloudflare-workers"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^3.114.0"
+  }
+}

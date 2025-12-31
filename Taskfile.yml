@@ -1,0 +1,189 @@
+version: '3'
+
+dotenv: ['.env']
+
+vars:
+  WORKER_NAME: thymer-self-auth
+
+tasks:
+  check:env:
+    desc: Check that .env file exists
+    internal: true
+    preconditions:
+      - sh: test -f .env
+        msg: ".env file not found. Run 'task setup' first or copy .env.example to .env"
+
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  # =============================================================================
+  # Setup
+  # =============================================================================
+
+  setup:
+    desc: Interactive setup wizard
+    cmds:
+      - |
+        echo "======================================"
+        echo "  Thymer Self-Auth Setup"
+        echo "======================================"
+        echo ""
+        echo "This will guide you through setting up your own OAuth worker."
+        echo ""
+      - npm install
+      - task: setup:cloudflare
+      - task: setup:google
+      - |
+        echo ""
+        echo "======================================"
+        echo "  Setup Complete!"
+        echo "======================================"
+        echo ""
+        echo "Run 'task deploy' to deploy your worker."
+        echo ""
+
+  setup:cloudflare:
+    desc: Setup Cloudflare authentication
+    cmds:
+      - |
+        echo ""
+        echo "Step 1: Cloudflare Setup"
+        echo "------------------------"
+        echo ""
+        echo "1. Go to: https://dash.cloudflare.com/profile/api-tokens"
+        echo "2. Click 'Create Token'"
+        echo "3. Use 'Edit Cloudflare Workers' template"
+        echo "4. Copy the token"
+        echo ""
+        read -p "Paste your Cloudflare API token: " CF_TOKEN
+        echo "THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN=$CF_TOKEN" > .env
+        echo ""
+        echo "✓ Cloudflare token saved to .env"
+
+  setup:google:
+    desc: Setup Google OAuth credentials
+    cmds:
+      - |
+        echo ""
+        echo "Step 2: Google Cloud Setup"
+        echo "--------------------------"
+        echo ""
+        echo "1. Go to: https://console.cloud.google.com/"
+        echo "2. Create a new project (or select existing)"
+        echo "3. Enable these APIs:"
+        echo "   - Google Calendar API"
+        echo "   - Google Tasks API"
+        echo "   - Gmail API"
+        echo "   - People API (for Contacts)"
+        echo ""
+        echo "4. Go to: APIs & Services → OAuth consent screen"
+        echo "   - Choose 'External' user type"
+        echo "   - Fill in app name, email, etc."
+        echo "   - Add yourself as a test user"
+        echo ""
+        echo "5. Go to: APIs & Services → Credentials"
+        echo "   - Create OAuth 2.0 Client ID (Web application)"
+        echo "   - Add redirect URI: https://{{.WORKER_NAME}}.YOUR-SUBDOMAIN.workers.dev/google/callback"
+        echo ""
+        read -p "Paste your Google Client ID: " GOOGLE_ID
+        read -p "Paste your Google Client Secret: " GOOGLE_SECRET
+        echo ""
+        echo "Setting secrets in Cloudflare..."
+      - echo "$GOOGLE_CLIENT_ID" | CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler secret put GOOGLE_CLIENT_ID
+      - echo "$GOOGLE_CLIENT_SECRET" | CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler secret put GOOGLE_CLIENT_SECRET
+    env:
+      GOOGLE_CLIENT_ID: "{{.GOOGLE_ID}}"
+      GOOGLE_CLIENT_SECRET: "{{.GOOGLE_SECRET}}"
+
+  # =============================================================================
+  # Development
+  # =============================================================================
+
+  dev:
+    desc: Run worker locally
+    cmds:
+      - npx wrangler dev
+
+  dev:remote:
+    desc: Run worker locally with remote resources
+    cmds:
+      - npx wrangler dev --remote
+
+  # =============================================================================
+  # Deployment
+  # =============================================================================
+
+  deploy:
+    desc: Deploy worker to Cloudflare
+    deps: [check:env]
+    cmds:
+      - CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler deploy
+      - |
+        echo ""
+        echo "======================================"
+        echo "  Deployed!"
+        echo "======================================"
+        echo ""
+        echo "Your auth endpoint is ready at:"
+        echo "  https://{{.WORKER_NAME}}.YOUR-SUBDOMAIN.workers.dev"
+        echo ""
+        echo "Don't forget to add this redirect URI to Google:"
+        echo "  https://{{.WORKER_NAME}}.YOUR-SUBDOMAIN.workers.dev/google/callback"
+        echo ""
+
+  deploy:dry:
+    desc: Dry run deployment
+    deps: [check:env]
+    cmds:
+      - CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler deploy --dry-run
+
+  # =============================================================================
+  # Secrets Management
+  # =============================================================================
+
+  secrets:list:
+    desc: List configured secrets
+    deps: [check:env]
+    cmds:
+      - CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler secret list
+
+  secrets:set:google:
+    desc: Set Google OAuth credentials
+    deps: [check:env]
+    cmds:
+      - |
+        read -p "Google Client ID: " GOOGLE_ID
+        echo "$GOOGLE_ID" | CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler secret put GOOGLE_CLIENT_ID
+      - |
+        read -p "Google Client Secret: " GOOGLE_SECRET
+        echo "$GOOGLE_SECRET" | CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler secret put GOOGLE_CLIENT_SECRET
+
+  # =============================================================================
+  # Logs & Debugging
+  # =============================================================================
+
+  logs:
+    desc: Tail worker logs
+    deps: [check:env]
+    cmds:
+      - CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler tail
+
+  # =============================================================================
+  # Info
+  # =============================================================================
+
+  info:
+    desc: Show worker info
+    deps: [check:env]
+    cmds:
+      - CLOUDFLARE_API_TOKEN=$THYMER_SELF_AUTH_CLOUDFLARE_API_TOKEN npx wrangler whoami
+      - echo "========="
+      - 'echo "Worker: {{.WORKER_NAME}}"'
+      - 'echo "Services: calendar, tasks, gmail, contacts"'
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - rm -rf node_modules .wrangler
